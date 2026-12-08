@@ -7,6 +7,7 @@ const QRCode = require('qrcode');
 const app = express();
 const PORT = process.env.PORT || 5000;
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN;
+const NOTCHPAY_SECRET_KEY = process.env.NOTCHPAY_SECRET_KEY;
 
 app.use(express.json({ limit: '10mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
@@ -45,7 +46,7 @@ const orderSchema = new mongoose.Schema(
   {
     customer: {
       name: { type: String, required: true, trim: true },
-      email: { type: String, default: '' },
+      email: { type: String, default: 'client@festinoel.com' },
       phone: { type: String, required: true, trim: true }
     },
     items: [orderItemSchema],
@@ -56,7 +57,7 @@ const orderSchema = new mongoose.Schema(
       default: 'pending'
     },
     orderCode: { type: String, unique: true, required: true },
-    scannedTickets: { type: [String], default: [] } // Stores individual ticket scans
+    scannedTickets: { type: [String], default: [] } 
   },
   { timestamps: true }
 );
@@ -179,7 +180,7 @@ app.get('/api/orders/phone/:phone', async (req, res) => {
 });
 
 /* ============================================================
-   PAYMENT & QR CODE ROUTES
+   NOTCH PAY PAYMENT ROUTES
    ============================================================ */
 
 app.post('/api/payments/initialize', async (req, res) => {
@@ -188,26 +189,51 @@ app.post('/api/payments/initialize', async (req, res) => {
     const order = await Order.findOne({ orderCode });
     if (!order) return res.status(404).json({ message: 'Order not found' });
 
-    const saspayUrl = `https://link.saspay.me/o9gdrykuu6u?ref=${orderCode}`; 
-    res.json({ paymentUrl: saspayUrl });
+    const response = await fetch('https://api.notchpay.co/payments/initialize', {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${NOTCHPAY_SECRET_KEY}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        email: order.customer.email || 'client@festinoel.com',
+        amount: order.total,
+        currency: 'XAF',
+        reference: order.orderCode,
+        callback: 'https://festi-noel.onrender.com/payment/success'
+      })
+    });
+
+    const data = await response.json();
+    
+    if (!response.ok) {
+      throw new Error(data.message || 'Erreur Notch Pay');
+    }
+
+    res.json({ paymentUrl: data.authorization_url });
   } catch (err) {
+    console.error('Notch Pay Error:', err);
     res.status(500).json({ message: 'Server error', error: err.message });
   }
 });
 
 app.post('/api/payments/webhook', async (req, res) => {
   try {
-    const orderCode = req.body.reference || req.body.orderCode || req.body.transactionRef; 
-    if (!orderCode) return res.status(400).send('No reference provided');
+    const payload = req.body;
+    const reference = payload.data ? payload.data.reference : payload.reference;
+    const status = payload.data ? payload.data.status : payload.status;
 
-    const order = await Order.findOne({ orderCode });
-    if (order) {
-      order.status = 'confirmed';
-      await order.save();
-      console.log(`Order ${orderCode} confirmed via webhook.`);
+    if (reference && (status === 'complete' || status === 'success')) {
+      const order = await Order.findOne({ orderCode: reference });
+      if (order) {
+        order.status = 'confirmed';
+        await order.save();
+        console.log(`Order ${reference} confirmed via Notch Pay webhook.`);
+      }
     }
     res.status(200).send('Webhook received');
   } catch (err) {
+    console.error('Webhook Error:', err);
     res.status(500).send('Webhook Error');
   }
 });
@@ -225,7 +251,6 @@ app.get('/payment/success', async (req, res) => {
       await order.save();
     }
 
-    // GENERATE MULTIPLE QR CODES
     let qrCodesHtml = '';
     let ticketCounter = 1;
 
@@ -362,14 +387,12 @@ app.delete('/api/admin/orders/:id', requireAdmin, async (req, res) => {
   }
 });
 
-// UPDATED SCANNER API to handle individual ticket suffixes
 app.post('/api/admin/scan', requireAdmin, async (req, res) => {
   try {
     let { orderCode } = req.body;
     let baseCode = orderCode;
-    let ticketNum = '1'; // Default for old single tickets without a suffix
+    let ticketNum = '1'; 
 
-    // Check if the code has a suffix (e.g., FESTI-A1B2C3-2)
     const parts = orderCode.split('-');
     if (parts.length === 3) {
       baseCode = `${parts[0]}-${parts[1]}`;
@@ -385,12 +408,10 @@ app.post('/api/admin/scan', requireAdmin, async (req, res) => {
       return res.status(400).json({ message: "Paiement non validé (En attente)." });
     }
     
-    // Check if this specific ticket number was already scanned
     if (order.scannedTickets.includes(ticketNum)) {
       return res.status(400).json({ message: `Billet N°${ticketNum} DÉJÀ SCANNÉ ! Accès refusé.` });
     }
 
-    // Add to scanned list
     order.scannedTickets.push(ticketNum);
     await order.save();
 
