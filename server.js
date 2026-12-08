@@ -7,7 +7,7 @@ const QRCode = require('qrcode');
 const app = express();
 const PORT = process.env.PORT || 5000;
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN;
-const NOTCHPAY_SECRET_KEY = process.env.NOTCHPAY_SECRET_KEY;
+const NOTCHPAY_PUBLIC_KEY = process.env.NOTCHPAY_SECRET_KEY; // Make sure this is your pk_live_... key in Render!
 
 app.use(express.json({ limit: '10mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
@@ -66,6 +66,17 @@ const Order = mongoose.model('Order', orderSchema);
 /* ============================================================
    HELPERS
    ============================================================ */
+
+// This function automatically formats the phone number to +237XXXXXXXXX
+function formatPhoneNumber(phone) {
+  let cleaned = phone.replace(/\D/g, ''); // Remove all non-digits
+  if (cleaned.startsWith('237')) {
+    return '+' + cleaned;
+  } else if (cleaned.length === 9) {
+    return '+237' + cleaned;
+  }
+  return '+' + cleaned; // Fallback
+}
 
 function requireAdmin(req, res, next) {
   if (!ADMIN_TOKEN) {
@@ -132,6 +143,10 @@ app.post('/api/orders', async (req, res) => {
     if (!items || !items.length) {
       return res.status(400).json({ message: 'Cart is empty' });
     }
+    
+    // Format the phone number immediately so it's clean in the database
+    customer.phone = formatPhoneNumber(customer.phone);
+
     let total = 0;
     const validatedItems = [];
     for (const item of items) {
@@ -170,7 +185,8 @@ app.get('/api/orders/:code', async (req, res) => {
 
 app.get('/api/orders/phone/:phone', async (req, res) => {
   try {
-    const orders = await Order.find({ 'customer.phone': req.params.phone })
+    const phone = formatPhoneNumber(req.params.phone);
+    const orders = await Order.find({ 'customer.phone': phone })
       .sort({ createdAt: -1 })
       .populate('items.ticketId', 'name price');
     res.json(orders);
@@ -189,16 +205,25 @@ app.post('/api/payments/initialize', async (req, res) => {
     const order = await Order.findOne({ orderCode });
     if (!order) return res.status(404).json({ message: 'Order not found' });
 
-    const response = await fetch('https://api.notchpay.co/payments/initialize', {
+    // NOTCH PAY REQUIREMENTS: 
+    // 1. URL is /payments (not /payments/initialize)
+    // 2. Header contains the PUBLIC KEY directly (no "Bearer")
+    
+    const response = await fetch('https://api.notchpay.co/payments', {
       method: 'POST',
       headers: {
-        'Authorization': `Bearer ${NOTCHPAY_SECRET_KEY}`,
+        'Authorization': NOTCHPAY_PUBLIC_KEY, 
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
-        email: order.customer.email || 'client@festinoel.com',
         amount: order.total,
         currency: 'XAF',
+        customer: {
+          name: order.customer.name,
+          email: order.customer.email,
+          phone: order.customer.phone
+        },
+        description: `Billet Festi Noël - ${order.orderCode}`,
         reference: order.orderCode,
         callback: 'https://festi-noel.onrender.com/payment/success'
       })
@@ -207,12 +232,14 @@ app.post('/api/payments/initialize', async (req, res) => {
     const data = await response.json();
     
     if (!response.ok) {
+      console.error('Notch Pay Error Details:', data);
       throw new Error(data.message || 'Erreur Notch Pay');
     }
 
+    // Notch Pay returns the URL inside 'authorization_url'
     res.json({ paymentUrl: data.authorization_url });
   } catch (err) {
-    console.error('Notch Pay Error:', err);
+    console.error('Payment Initialization Error:', err.message);
     res.status(500).json({ message: 'Server error', error: err.message });
   }
 });
