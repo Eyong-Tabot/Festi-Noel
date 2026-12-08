@@ -243,7 +243,7 @@
     <div class="drawer-footer">
       <div class="total-row"><span>Total</span><strong id="cartTotal">0 FRS</strong></div>
       <button class="btn btn-primary" id="checkoutBtn" type="button">Passer commande</button>
-      <p class="demo-note">Paiement sécurisé via SasaPay.</p>
+      <p class="demo-note">Paiement sécurisé via Notch Pay.</p>
     </div>
   </aside>
 
@@ -259,12 +259,11 @@
           <div class="field full"><label for="name">Nom complet</label><input id="name" name="name" type="text" required placeholder="Marie Dupont" /></div>
           <div class="field full"><label for="phone">Numéro de téléphone (MoMo/OM)</label><input id="phone" name="phone" type="tel" required placeholder="6 XX XX XX XX" /></div>
         </div>
-        <button class="btn btn-primary checkout-submit" type="submit">Payer avec SasaPay</button>
+        <button class="btn btn-primary checkout-submit" type="submit">Payer avec Notch Pay</button>
       </form>
     </div>
   </div>
 
-  <!-- UPDATED: QR Code Modal will dynamically generate multiple QRs -->
   <div class="modal" id="qrModal" hidden>
     <div class="modal-card" style="text-align: center; padding: 0; overflow: hidden; border-radius: 8px;">
       
@@ -278,7 +277,6 @@
           <p style="margin: 0; font-size: 0.9rem;"><strong>Commande:</strong> <span id="qrOrderCode" style="color:var(--red); font-weight:bold;"></span></p>
         </div>
 
-        <!-- Container for dynamic QR codes -->
         <div id="qrcodes-container"></div>
 
         <p style="font-size: 0.75rem; color: var(--muted); margin: 0;">Présentez chaque QR code à l'entrée.</p>
@@ -425,7 +423,6 @@
       }
     });
 
-    // --- UPDATED: DYNAMIC QR CODE GENERATION FOR MULTIPLE TICKETS ---
     function showQR(index) {
       const o = currentOrders[index];
       
@@ -465,7 +462,6 @@
           div.appendChild(codeText);
           container.appendChild(div);
 
-          // Generate QR code
           new QRCode(qrDiv, {
             text: ticketCode,
             width: 150,
@@ -483,7 +479,6 @@
       setOverlay(true);
     }
 
-    // --- DOWNLOAD TICKET LOGIC ---
     document.getElementById('downloadBtn').addEventListener('click', () => {
       const receipt = document.getElementById('ticket-receipt');
       const orderCode = document.getElementById('qrOrderCode').textContent;
@@ -524,9 +519,13 @@
         });
         const payData = await payRes.json();
         
-        cart = {}; saveCart(); renderCart();
-        showToast('Redirection vers SasaPay...');
-        window.location.href = payData.paymentUrl;
+        if (payData.paymentUrl) {
+          cart = {}; saveCart(); renderCart();
+          showToast('Redirection vers Notch Pay...');
+          window.location.href = payData.paymentUrl;
+        } else {
+          throw new Error(payData.message || 'Erreur de paiement');
+        }
         
       } catch (err) { 
         showToast(err.message || 'Une erreur est survenue'); 
