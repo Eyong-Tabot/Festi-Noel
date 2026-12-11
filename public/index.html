@@ -269,28 +269,21 @@
   </div>
 
   <div class="modal" id="qrModal" hidden>
-    <div class="modal-card" style="text-align: center; padding: 0; border-radius: 8px;">
+    <div class="modal-card" style="text-align: center; padding: 20px; border-radius: 8px; background: var(--cream);">
       
-      <div id="ticket-receipt" style="padding: 30px; background: white;">
-        <h2 style="margin-top:0; color:var(--green-800); font-family:var(--serif);">Festi Noël</h2>
-        <p style="color:var(--muted); font-size:0.9rem; margin-bottom: 20px;">Billet(s) d'entrée officiel(s)</p>
-        
-        <div style="text-align: left; margin-bottom: 20px; background: var(--cream); padding: 15px; border-radius: 4px;">
-          <p style="margin: 0 0 5px 0; font-size: 0.9rem;"><strong>Client principal:</strong> <span id="qrName"></span></p>
-          <p style="margin: 0 0 5px 0; font-size: 0.9rem;"><strong>Téléphone:</strong> <span id="qrPhone"></span></p>
-          <p style="margin: 0; font-size: 0.9rem;"><strong>Commande:</strong> <span id="qrOrderCode" style="color:var(--red); font-weight:bold;"></span></p>
-        </div>
-
-        <div id="qrcodes-container"></div>
-
-        <p style="font-size: 0.75rem; color: var(--muted); margin: 0;">Présentez chaque QR code à l'entrée.</p>
-      </div>
-      
-      <div style="padding: 15px; background: #fdfaf3; border-top: 1px solid var(--line);">
-        <button class="btn btn-primary" style="width: 100%; margin-bottom: 10px;" id="downloadBtn">Télécharger les Billets</button>
-        <button class="btn btn-dark" style="width: 100%;" onclick="document.getElementById('qrModal').hidden = true; document.getElementById('overlay').hidden = true; document.body.classList.remove('locked');">Fermer</button>
+      <div style="margin-bottom: 20px; background: white; padding: 15px; border-radius: 4px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
+        <p style="margin: 0 0 5px 0; font-size: 0.9rem;"><strong>Client principal:</strong> <span id="qrName"></span></p>
+        <p style="margin: 0 0 5px 0; font-size: 0.9rem;"><strong>Téléphone:</strong> <span id="qrPhone"></span></p>
+        <p style="margin: 0; font-size: 0.9rem;"><strong>Commande:</strong> <span id="qrOrderCode" style="color:var(--red); font-weight:bold;"></span></p>
       </div>
 
+      <button id="downloadAllBtn" class="btn btn-primary" style="width: 100%; margin-bottom: 20px; padding: 14px; font-size: 1rem;" data-html2canvas-ignore="true">
+        Télécharger TOUS les billets
+      </button>
+
+      <div id="qrcodes-container" style="display: flex; flex-direction: column; gap: 20px; background: var(--cream); padding: 5px;"></div>
+      
+      <button class="btn btn-dark" style="width: 100%; margin-top: 20px;" onclick="document.getElementById('qrModal').hidden = true; document.getElementById('overlay').hidden = true; document.body.classList.remove('locked');">Fermer</button>
     </div>
   </div>
 
@@ -437,47 +430,33 @@
       const container = document.getElementById('qrcodes-container');
       container.innerHTML = ''; 
       
-      // SPLIT NAMES LOGIC
       const namesList = o.customer.name.split(/[\/,]/).map(n => n.trim()).filter(Boolean);
-      
       let ticketCounter = 1;
       
       o.items.forEach(item => {
         for (let i = 0; i < item.quantity; i++) {
           const ticketCode = `${o.orderCode}-${ticketCounter}`;
-          
-          // Assign specific name to this ticket
           const assignedName = namesList[ticketCounter - 1] || namesList[0] || o.customer.name;
           
-          const div = document.createElement('div');
-          div.style.cssText = "margin-bottom: 20px; padding: 15px; border: 1px dashed #ccc; border-radius: 8px; background: #fbf8f1;";
+          const ticketDiv = document.createElement('div');
+          ticketDiv.id = `ticket-receipt-${ticketCounter}`;
+          ticketDiv.style.cssText = "background: white; padding: 25px; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.08); text-align: center; border-top: 6px solid #0b3d2e;";
           
-          const title = document.createElement('h3');
-          title.style.cssText = "font-size: 1rem; color: #0b3d2e; margin-top: 0; margin-bottom: 5px;";
-          title.textContent = `Billet ${ticketCounter} - ${item.ticketId?.name || 'Billet'}`;
-          
-          const nameText = document.createElement('p');
-          nameText.style.cssText = "margin: 0 0 10px 0; font-size: 0.9rem; font-weight: bold; color: #333;";
-          nameText.textContent = `Nom : ${assignedName}`;
-          
-          const qrWrapper = document.createElement('div');
-          qrWrapper.style.cssText = "display: flex; justify-content: center; margin-bottom: 10px;";
-          
-          const qrDiv = document.createElement('div');
-          qrDiv.id = `qr-${ticketCounter}`;
-          
-          const codeText = document.createElement('p');
-          codeText.style.cssText = "font-size: 0.8rem; color: #666; margin: 0;";
-          codeText.innerHTML = `Code: <strong>${ticketCode}</strong>`;
-          
-          qrWrapper.appendChild(qrDiv);
-          div.appendChild(title);
-          div.appendChild(nameText);
-          div.appendChild(qrWrapper);
-          div.appendChild(codeText);
-          container.appendChild(div);
+          ticketDiv.innerHTML = `
+            <h1 style="color: #0b3d2e; font-family: Georgia, serif; margin-top: 0; font-size: 1.5rem;">Festi Noël</h1>
+            <p style="color: #666; font-size: 0.8rem; margin-top: -10px;">Billet ${ticketCounter} - ${item.ticketId?.name}</p>
+            <div style="text-align: left; background: #fbf8f1; padding: 10px; border-radius: 4px; margin: 15px 0; font-size: 0.9rem;">
+              <p style="margin: 0;"><strong>Nom :</strong> ${assignedName}</p>
+            </div>
+            <div id="qr-wrapper-${ticketCounter}" style="display: flex; justify-content: center; margin: 10px 0;"></div>
+            <p style="font-size: 0.8rem; color: #666; margin: 0;">Code: <strong>${ticketCode}</strong></p>
+            <button onclick="downloadSingleTicket('ticket-receipt-${ticketCounter}', '${o.orderCode}', '${ticketCounter}')" class="btn btn-primary" style="margin-top: 15px; width: 100%; font-size: 0.9rem; padding: 10px;" data-html2canvas-ignore="true">
+              Télécharger ce Billet
+            </button>
+          `;
+          container.appendChild(ticketDiv);
 
-          new QRCode(qrDiv, {
+          new QRCode(document.getElementById(`qr-wrapper-${ticketCounter}`), {
             text: ticketCode,
             width: 150,
             height: 150,
@@ -490,21 +469,46 @@
         }
       });
       
+      const totalTickets = ticketCounter - 1;
+      
+      // Setup the sequential download for all tickets
+      document.getElementById('downloadAllBtn').onclick = async function() {
+        const originalText = this.textContent;
+        this.disabled = true;
+        this.textContent = "Téléchargement en cours...";
+        
+        for (let i = 1; i <= totalTickets; i++) {
+          const receipt = document.getElementById(`ticket-receipt-${i}`);
+          if (!receipt) continue;
+          
+          const canvas = await html2canvas(receipt, { scale: 2 });
+          const link = document.createElement('a');
+          link.download = `Billet_${o.orderCode}_${i}.png`;
+          link.href = canvas.toDataURL('image/png');
+          link.click();
+          
+          // Wait 800ms between downloads to prevent browser blocking
+          await new Promise(resolve => setTimeout(resolve, 800));
+        }
+        
+        this.disabled = false;
+        this.textContent = originalText;
+      };
+      
       document.getElementById('qrModal').hidden = false;
       setOverlay(true);
     }
 
-    document.getElementById('downloadBtn').addEventListener('click', () => {
-      const receipt = document.getElementById('ticket-receipt');
-      const orderCode = document.getElementById('qrOrderCode').textContent;
-      
+    // GLOBAL FUNCTION TO DOWNLOAD A SINGLE TICKET
+    window.downloadSingleTicket = function(elementId, orderCode, ticketNum) {
+      const receipt = document.getElementById(elementId);
       html2canvas(receipt, { scale: 2 }).then(canvas => {
         const link = document.createElement('a');
-        link.download = `Billets_FestiNoel_${orderCode}.png`;
+        link.download = `Billet_${orderCode}_${ticketNum}.png`;
         link.href = canvas.toDataURL('image/png');
         link.click();
       });
-    });
+    }
 
     checkoutForm.addEventListener('submit', async (e) => {
       e.preventDefault();
