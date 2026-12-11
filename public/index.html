@@ -220,6 +220,10 @@
           <input type="tel" id="findTicketInput" placeholder="6 XX XX XX XX" style="flex: 1; padding: 12px; border-radius: 4px; border: none; font-size: 1rem;">
           <button type="submit" class="btn btn-primary">Rechercher</button>
         </form>
+        
+        <!-- NEW: Master Download Button (Hidden until search) -->
+        <button id="downloadAllMyTicketsBtn" class="btn btn-primary" style="display: none; width: 100%; margin-bottom: 20px; padding: 14px; font-weight: bold; font-size: 1rem; box-shadow: 0 4px 12px rgba(232, 185, 74, 0.3);"></button>
+
         <div id="ticketList" style="text-align: left; display: grid; gap: 10px;"></div>
       </div>
     </section>
@@ -278,7 +282,7 @@
       </div>
 
       <button id="downloadAllBtn" class="btn btn-primary" style="width: 100%; margin-bottom: 20px; padding: 14px; font-size: 1rem;" data-html2canvas-ignore="true">
-        Télécharger TOUS les billets
+        Télécharger TOUS les billets de cette commande
       </button>
 
       <div id="qrcodes-container" style="display: flex; flex-direction: column; gap: 20px; background: var(--cream); padding: 5px;"></div>
@@ -393,9 +397,11 @@
       e.preventDefault();
       const phone = document.getElementById('findTicketInput').value.trim();
       const listDiv = document.getElementById('ticketList');
+      const masterDownloadBtn = document.getElementById('downloadAllMyTicketsBtn');
       if (!phone) return;
       
       listDiv.innerHTML = '<p style="text-align:center; color:var(--gold);">Recherche en cours...</p>';
+      masterDownloadBtn.style.display = 'none';
       
       try {
         const res = await fetch(`${API}/orders/phone/${phone}`);
@@ -415,11 +421,107 @@
             ${o.status === 'confirmed' ? `<button class="btn btn-primary" style="padding: 8px 12px; font-size: 0.85rem;" onclick="showQR(${index})">Voir QR</button>` : ''}
           </div>
         `).join('');
+
+        // Calculate total confirmed tickets across ALL orders
+        const totalTickets = currentOrders.reduce((sum, o) => {
+          if (o.status === 'confirmed') {
+            return sum + o.items.reduce((s, i) => s + i.quantity, 0);
+          }
+          return sum;
+        }, 0);
+
+        if (totalTickets > 0) {
+          masterDownloadBtn.style.display = 'block';
+          masterDownloadBtn.textContent = `Télécharger TOUS mes billets (${totalTickets})`;
+          masterDownloadBtn.onclick = function() { downloadAllTicketsForNumber(); };
+        }
+
       } catch (err) {
         listDiv.innerHTML = '<p style="text-align:center; color:#ff6b6b;">Erreur de connexion. Veuillez réessayer.</p>';
       }
     });
 
+    // --- MASTER DOWNLOAD LOGIC (All tickets for a phone number) ---
+    async function downloadAllTicketsForNumber() {
+      const btn = document.getElementById('downloadAllMyTicketsBtn');
+      const originalText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "Téléchargement en cours... (Patientez)";
+
+      // Create a hidden container to render tickets before capturing
+      let hiddenContainer = document.getElementById('hidden-rendering-container');
+      if (!hiddenContainer) {
+        hiddenContainer = document.createElement('div');
+        hiddenContainer.id = 'hidden-rendering-container';
+        hiddenContainer.style.cssText = "position: absolute; left: -9999px; top: 0; z-index: -100;";
+        document.body.appendChild(hiddenContainer);
+      }
+      hiddenContainer.innerHTML = '';
+
+      let globalTicketCounter = 1;
+
+      for (const o of currentOrders) {
+        if (o.status !== 'confirmed') continue; // Skip unpaid orders
+
+        const namesList = o.customer.name.split(/[\/,]/).map(n => n.trim()).filter(Boolean);
+        let orderTicketCounter = 1;
+
+        for (const item of o.items) {
+          for (let i = 0; i < item.quantity; i++) {
+            const ticketCode = `${o.orderCode}-${orderTicketCounter}`;
+            const assignedName = namesList[orderTicketCounter - 1] || namesList[0] || o.customer.name;
+
+            const ticketDiv = document.createElement('div');
+            ticketDiv.style.cssText = "background: white; padding: 25px; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.08); text-align: center; border-top: 6px solid #0b3d2e; width: 350px; margin-bottom: 20px; box-sizing: border-box;";
+            
+            const qrWrapperId = `hidden-qr-${globalTicketCounter}`;
+            
+            ticketDiv.innerHTML = `
+              <h1 style="color: #0b3d2e; font-family: Georgia, serif; margin-top: 0; font-size: 1.5rem;">Festi Noël</h1>
+              <p style="color: #666; font-size: 0.8rem; margin-top: -10px;">Billet ${orderTicketCounter} - ${item.ticketId?.name}</p>
+              <div style="text-align: left; background: #fbf8f1; padding: 10px; border-radius: 4px; margin: 15px 0; font-size: 0.9rem;">
+                <p style="margin: 0;"><strong>Nom :</strong> ${assignedName}</p>
+              </div>
+              <div id="${qrWrapperId}" style="display: flex; justify-content: center; margin: 10px 0;"></div>
+              <p style="font-size: 0.8rem; color: #666; margin: 0;">Code: <strong>${ticketCode}</strong></p>
+            `;
+            hiddenContainer.appendChild(ticketDiv);
+
+            // Generate QR
+            new QRCode(document.getElementById(qrWrapperId), {
+              text: ticketCode,
+              width: 150,
+              height: 150,
+              colorDark : "#0b3d2e",
+              colorLight : "#ffffff",
+              correctLevel : QRCode.CorrectLevel.H
+            });
+
+            // Wait 50ms for the QR code to render
+            await new Promise(r => setTimeout(r, 50));
+
+            // Capture and download
+            const canvas = await html2canvas(ticketDiv, { scale: 2 });
+            const link = document.createElement('a');
+            link.download = `Billet_${o.orderCode}_${orderTicketCounter}.png`;
+            link.href = canvas.toDataURL('image/png');
+            link.click();
+
+            // Wait 800ms to avoid browser blocking multiple downloads
+            await new Promise(r => setTimeout(r, 800));
+
+            orderTicketCounter++;
+            globalTicketCounter++;
+          }
+        }
+      }
+
+      hiddenContainer.innerHTML = ''; // Clean up
+      btn.disabled = false;
+      btn.textContent = originalText;
+    }
+
+    // --- SINGLE ORDER MODAL LOGIC ---
     function showQR(index) {
       const o = currentOrders[index];
       
@@ -471,7 +573,7 @@
       
       const totalTickets = ticketCounter - 1;
       
-      // Setup the sequential download for all tickets
+      // Setup the sequential download for all tickets in THIS order
       document.getElementById('downloadAllBtn').onclick = async function() {
         const originalText = this.textContent;
         this.disabled = true;
@@ -487,7 +589,6 @@
           link.href = canvas.toDataURL('image/png');
           link.click();
           
-          // Wait 800ms between downloads to prevent browser blocking
           await new Promise(resolve => setTimeout(resolve, 800));
         }
         
