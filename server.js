@@ -214,34 +214,18 @@ app.get('/payment/success', async (req, res) => {
     if (!orderCode) return res.status(400).send('Code de commande manquant.');
 
     if (statusParam === 'canceled' || statusParam === 'failed') {
-      return res.status(400).send(`
-        <html><body style="font-family:sans-serif;text-align:center;padding:50px;">
-          <h2 style="color:#b23a2c;">Paiement non abouti</h2>
-          <p>La transaction a été annulée ou a échoué. Aucun billet n'a été généré.</p>
-          <a href="/" style="display:inline-block;margin-top:20px;padding:12px 24px;background:#0b3d2e;color:white;text-decoration:none;border-radius:4px;">Retour à l'accueil</a>
-        </body></html>
-      `);
+      return res.status(400).send(`<html><body style="font-family:sans-serif;text-align:center;padding:50px;"><h2 style="color:#b23a2c;">Paiement non abouti</h2><p>La transaction a été annulée ou a échoué. Aucun billet n'a été généré.</p><a href="/" style="display:inline-block;margin-top:20px;padding:12px 24px;background:#0b3d2e;color:white;text-decoration:none;border-radius:4px;">Retour à l'accueil</a></body></html>`);
     }
 
     let isPaid = false;
     if (notchReference) {
-      const verifyRes = await fetch(`https://api.notchpay.co/payments/${notchReference}`, {
-        headers: { 'Authorization': NOTCHPAY_PUBLIC_KEY }
-      });
+      const verifyRes = await fetch(`https://api.notchpay.co/payments/${notchReference}`, { headers: { 'Authorization': NOTCHPAY_PUBLIC_KEY } });
       const verifyData = await verifyRes.json();
-      if (verifyData.transaction && verifyData.transaction.status === 'complete') {
-        isPaid = true;
-      }
+      if (verifyData.transaction && verifyData.transaction.status === 'complete') isPaid = true;
     }
 
     if (!isPaid) {
-      return res.status(400).send(`
-        <html><body style="font-family:sans-serif;text-align:center;padding:50px;">
-          <h2 style="color:#b23a2c;">Paiement en attente ou échoué</h2>
-          <p>Le paiement n'a pas encore été confirmé par Notch Pay.</p>
-          <a href="/" style="display:inline-block;margin-top:20px;padding:12px 24px;background:#0b3d2e;color:white;text-decoration:none;border-radius:4px;">Retour à l'accueil</a>
-        </body></html>
-      `);
+      return res.status(400).send(`<html><body style="font-family:sans-serif;text-align:center;padding:50px;"><h2 style="color:#b23a2c;">Paiement en attente ou échoué</h2><p>Le paiement n'a pas encore été confirmé par Notch Pay.</p><a href="/" style="display:inline-block;margin-top:20px;padding:12px 24px;background:#0b3d2e;color:white;text-decoration:none;border-radius:4px;">Retour à l'accueil</a></body></html>`);
     }
 
     const order = await Order.findOne({ orderCode }).populate('items.ticketId', 'name');
@@ -252,7 +236,6 @@ app.get('/payment/success', async (req, res) => {
       await order.save();
     }
 
-    // SPLIT NAMES LOGIC
     const namesList = order.customer.name.split(/[\/,]/).map(n => n.trim()).filter(Boolean);
 
     let qrCodesHtml = '';
@@ -262,16 +245,24 @@ app.get('/payment/success', async (req, res) => {
       for (let i = 0; i < item.quantity; i++) {
         const ticketCode = `${order.orderCode}-${ticketCounter}`;
         const qrCodeDataUrl = await QRCode.toDataURL(ticketCode);
-        
-        // Assign specific name to this ticket
         const assignedName = namesList[ticketCounter - 1] || namesList[0] || order.customer.name;
         
         qrCodesHtml += `
-          <div style="margin-bottom: 20px; padding: 15px; border: 1px dashed #ccc; border-radius: 8px; background: #fbf8f1;">
-            <h3 style="font-size: 1rem; color: #0b3d2e; margin-top: 0; margin-bottom: 5px;">Billet ${ticketCounter} - ${item.ticketId?.name || 'Billet'}</h3>
-            <p style="margin: 0 0 10px 0; font-size: 0.9rem; font-weight: bold; color: #333;">Nom : ${assignedName}</p>
+          <div id="ticket-receipt-${ticketCounter}" style="margin-bottom: 30px; padding: 30px; border-radius: 8px; background: white; box-shadow: 0 4px 12px rgba(0,0,0,0.08); text-align: center; border-top: 6px solid #0b3d2e; max-width: 400px; margin-inline: auto;">
+            <h1 style="color: #0b3d2e; font-family: Georgia, serif; margin-top: 0; font-size: 1.5rem;">Festi Noël</h1>
+            <p style="color: #666; font-size: 0.8rem; margin-top: -10px;">Billet ${ticketCounter} - ${item.ticketId?.name || 'Billet'}</p>
+            
+            <div style="text-align: left; background: #fbf8f1; padding: 10px; border-radius: 4px; margin: 15px 0; font-size: 0.9rem;">
+              <p style="margin: 0;"><strong>Nom :</strong> ${assignedName}</p>
+              <p style="margin: 5px 0 0 0;"><strong>Commande :</strong> ${order.orderCode}</p>
+            </div>
+
             <img src="${qrCodeDataUrl}" style="width: 150px; height: 150px; display: block; margin: 0 auto;" alt="QR Code">
             <p style="font-size: 0.8rem; color: #666; margin-top: 10px;">Code: <strong>${ticketCode}</strong></p>
+            
+            <button onclick="downloadSingleTicket('ticket-receipt-${ticketCounter}', '${order.orderCode}', '${ticketCounter}')" class="btn" style="margin-top: 15px; padding: 10px 20px; background: #0b3d2e; color: white; border: none; border-radius: 4px; cursor: pointer; width: 100%; font-weight: bold; font-family: sans-serif;" data-html2canvas-ignore="true">
+              Télécharger ce Billet
+            </button>
           </div>
         `;
         ticketCounter++;
@@ -288,35 +279,23 @@ app.get('/payment/success', async (req, res) => {
         <script src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
         <style>
           body { font-family: 'Inter', sans-serif; text-align: center; padding: 40px 20px; background: #fbf8f1; margin: 0; }
-          .card { background: white; padding: 30px; border-radius: 8px; max-width: 400px; margin: 0 auto; box-shadow: 0 4px 12px rgba(0,0,0,0.08); border-top: 6px solid #0b3d2e; }
-          .details { text-align: left; background: #fbf8f1; padding: 15px; border-radius: 4px; margin-bottom: 20px; font-size: 0.9rem; }
-          .details p { margin: 5px 0; color: #333; }
-          h1 { color: #0b3d2e; font-family: Georgia, serif; margin-top: 0; }
-          .btn { display: block; width: 100%; margin-top: 15px; padding: 14px 24px; background: #0b3d2e; color: white; text-decoration: none; border-radius: 4px; font-weight: 600; box-sizing: border-box; border: none; font-size: 1rem; cursor: pointer; }
-          .btn-outline { background: transparent; color: #0b3d2e; border: 1px solid #0b3d2e; }
+          .btn-outline { display: block; width: 100%; max-width: 400px; margin: 0 auto 20px auto; padding: 14px; background: transparent; color: #0b3d2e; text-decoration: none; border-radius: 4px; font-weight: 600; box-sizing: border-box; border: 1px solid #0b3d2e; text-align: center; }
         </style>
       </head>
       <body>
-        <div id="ticket-receipt" class="card">
-          <h1>Festi Noël</h1>
-          <p style="color:#666; font-size:0.9rem; margin-top:-10px; margin-bottom:20px;">Billet(s) d'entrée officiel(s)</p>
-          <div class="details">
-            <p><strong>Client principal :</strong> ${order.customer.name}</p>
-            <p><strong>Téléphone :</strong> ${order.customer.phone}</p>
-            <p><strong>Commande :</strong> ${order.orderCode}</p>
-          </div>
-          ${qrCodesHtml}
-          <p style="font-size:0.8rem;color:#666;">Présentez chaque QR code à l'entrée le 12 Décembre.</p>
-        </div>
-        <div style="max-width: 400px; margin: 0 auto;">
-          <button onclick="downloadTicket()" class="btn">Télécharger les Billets</button>
-          <a href="/" class="btn btn-outline">Retour à l'accueil</a>
-        </div>
+        <h2 style="color:#0b3d2e; font-family:Georgia, serif;">Paiement Confirmé !</h2>
+        <p style="color:#666; margin-bottom: 30px;">Voici vos billets officiels.</p>
+        
+        ${qrCodesHtml}
+
+        <a href="/" class="btn-outline">Retour à l'accueil</a>
+
         <script>
-          function downloadTicket() {
-            html2canvas(document.getElementById('ticket-receipt'), { scale: 2 }).then(canvas => {
+          function downloadSingleTicket(elementId, orderCode, ticketNum) {
+            const receipt = document.getElementById(elementId);
+            html2canvas(receipt, { scale: 2 }).then(canvas => {
               const link = document.createElement('a');
-              link.download = 'Billets_FestiNoel_${order.orderCode}.png';
+              link.download = 'Billet_' + orderCode + '_' + ticketNum + '.png';
               link.href = canvas.toDataURL('image/png');
               link.click();
             });
@@ -339,16 +318,10 @@ app.post('/api/payments/webhook', async (req, res) => {
 
     if (reference && (status === 'complete' || status === 'success')) {
       const order = await Order.findOne({ orderCode: reference });
-      if (order) {
-        order.status = 'confirmed';
-        await order.save();
-      }
+      if (order) { order.status = 'confirmed'; await order.save(); }
     }
     res.status(200).send('Webhook received');
-  } catch (err) {
-    console.error('Webhook Error:', err);
-    res.status(500).send('Webhook Error');
-  }
+  } catch (err) { res.status(500).send('Webhook Error'); }
 });
 
 /* ============================================================
