@@ -9,6 +9,10 @@ const PORT = process.env.PORT || 5000;
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN;
 const NOTCHPAY_PUBLIC_KEY = process.env.NOTCHPAY_SECRET_KEY; 
 
+// ⚠️ OFFLINE MODE: Set to 'true' to bypass Notch Pay for manual registrations.
+// Set to 'false' when you want people to pay online again.
+const OFFLINE_MODE = true; 
+
 app.use(express.json({ limit: '10mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
@@ -150,7 +154,11 @@ app.post('/api/orders', async (req, res) => {
       validatedItems.push({ ticketId: ticket._id, quantity: item.quantity, price: ticket.price });
     }
     const orderCode = 'FESTI-' + Math.random().toString(36).slice(2, 8).toUpperCase();
-    const order = new Order({ customer, items: validatedItems, total, orderCode, status: 'pending' });
+    
+    // Automatically set to 'confirmed' if OFFLINE_MODE is true
+    const initialStatus = OFFLINE_MODE ? 'confirmed' : 'pending';
+    
+    const order = new Order({ customer, items: validatedItems, total, orderCode, status: initialStatus });
     await order.save();
     res.status(201).json({ message: 'Order confirmed', order });
   } catch (err) {
@@ -176,6 +184,11 @@ app.get('/api/orders/phone/:phone', async (req, res) => {
 
 app.post('/api/payments/initialize', async (req, res) => {
   try {
+    // If offline mode, we don't initialize Notch Pay
+    if (OFFLINE_MODE) {
+      return res.json({ paymentUrl: null });
+    }
+
     const { orderCode } = req.body;
     const order = await Order.findOne({ orderCode });
     if (!order) return res.status(404).json({ message: 'Order not found' });
@@ -213,19 +226,22 @@ app.get('/payment/success', async (req, res) => {
 
     if (!orderCode) return res.status(400).send('Code de commande manquant.');
 
-    if (statusParam === 'canceled' || statusParam === 'failed') {
-      return res.status(400).send(`<html><body style="font-family:sans-serif;text-align:center;padding:50px;"><h2 style="color:#b23a2c;">Paiement non abouti</h2><p>La transaction a été annulée ou a échoué. Aucun billet n'a été généré.</p><a href="/" style="display:inline-block;margin-top:20px;padding:12px 24px;background:#0b3d2e;color:white;text-decoration:none;border-radius:4px;">Retour à l'accueil</a></body></html>`);
-    }
+    // If offline mode, skip the Notch Pay verification
+    if (!OFFLINE_MODE) {
+      if (statusParam === 'canceled' || statusParam === 'failed') {
+        return res.status(400).send(`<html><body style="font-family:sans-serif;text-align:center;padding:50px;"><h2 style="color:#b23a2c;">Paiement non abouti</h2><p>La transaction a été annulée ou a échoué. Aucun billet n'a été généré.</p><a href="/" style="display:inline-block;margin-top:20px;padding:12px 24px;background:#0b3d2e;color:white;text-decoration:none;border-radius:4px;">Retour à l'accueil</a></body></html>`);
+      }
 
-    let isPaid = false;
-    if (notchReference) {
-      const verifyRes = await fetch(`https://api.notchpay.co/payments/${notchReference}`, { headers: { 'Authorization': NOTCHPAY_PUBLIC_KEY } });
-      const verifyData = await verifyRes.json();
-      if (verifyData.transaction && verifyData.transaction.status === 'complete') isPaid = true;
-    }
+      let isPaid = false;
+      if (notchReference) {
+        const verifyRes = await fetch(`https://api.notchpay.co/payments/${notchReference}`, { headers: { 'Authorization': NOTCHPAY_PUBLIC_KEY } });
+        const verifyData = await verifyRes.json();
+        if (verifyData.transaction && verifyData.transaction.status === 'complete') isPaid = true;
+      }
 
-    if (!isPaid) {
-      return res.status(400).send(`<html><body style="font-family:sans-serif;text-align:center;padding:50px;"><h2 style="color:#b23a2c;">Paiement en attente ou échoué</h2><p>Le paiement n'a pas encore été confirmé par Notch Pay.</p><a href="/" style="display:inline-block;margin-top:20px;padding:12px 24px;background:#0b3d2e;color:white;text-decoration:none;border-radius:4px;">Retour à l'accueil</a></body></html>`);
+      if (!isPaid) {
+        return res.status(400).send(`<html><body style="font-family:sans-serif;text-align:center;padding:50px;"><h2 style="color:#b23a2c;">Paiement en attente ou échoué</h2><p>Le paiement n'a pas encore été confirmé par Notch Pay.</p><a href="/" style="display:inline-block;margin-top:20px;padding:12px 24px;background:#0b3d2e;color:white;text-decoration:none;border-radius:4px;">Retour à l'accueil</a></body></html>`);
+      }
     }
 
     const order = await Order.findOne({ orderCode }).populate('items.ticketId', 'name');
@@ -283,7 +299,7 @@ app.get('/payment/success', async (req, res) => {
         </style>
       </head>
       <body>
-        <h2 style="color:#0b3d2e; font-family:Georgia, serif;">Paiement Confirmé !</h2>
+        <h2 style="color:#0b3d2e; font-family:Georgia, serif;">Inscription Confirmée !</h2>
         <p style="color:#666; margin-bottom: 30px;">Voici vos billets officiels.</p>
         
         ${qrCodesHtml}
@@ -311,6 +327,7 @@ app.get('/payment/success', async (req, res) => {
 });
 
 app.post('/api/payments/webhook', async (req, res) => {
+  // Webhook stays the same
   try {
     const payload = req.body;
     const reference = payload.data ? payload.data.reference : payload.reference;
@@ -327,7 +344,6 @@ app.post('/api/payments/webhook', async (req, res) => {
 /* ============================================================
    ADMIN API (inchangé)
    ============================================================ */
-
 app.post('/api/admin/login', (req, res) => {
   if (!ADMIN_TOKEN) return res.status(503).json({ message: 'Admin not configured.' });
   const { token } = req.body || {};
@@ -394,7 +410,6 @@ app.post('/api/admin/scan', requireAdmin, async (req, res) => {
 /* ============================================================
    STATIC PAGES & START
    ============================================================ */
-
 app.get('/health', (req, res) => res.status(200).send('OK'));
 app.get('/admin', (req, res) => res.sendFile(path.join(__dirname, 'public', 'admin.html')));
 app.get('*', (req, res) => {
