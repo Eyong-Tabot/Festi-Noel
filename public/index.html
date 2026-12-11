@@ -256,7 +256,11 @@
       <div class="summary-box" id="checkoutSummary"></div>
       <form id="checkoutForm" novalidate>
         <div class="form-grid">
-          <div class="field full"><label for="name">Nom complet</label><input id="name" name="name" type="text" required placeholder="Marie Dupont" /></div>
+          <div class="field full">
+            <label for="name">Nom complet</label>
+            <input id="name" name="name" type="text" required placeholder="Jean / Marie (Séparez par un / pour plusieurs billets)" />
+            <small style="color:var(--muted); font-size:0.75rem; margin-top:4px;">Si vous achetez plusieurs billets, séparez les noms par un slash (ex: Jean / Marie).</small>
+          </div>
           <div class="field full"><label for="phone">Numéro de téléphone (MoMo/OM)</label><input id="phone" name="phone" type="tel" required placeholder="6 XX XX XX XX" /></div>
         </div>
         <button class="btn btn-primary checkout-submit" type="submit">Payer avec Notch Pay</button>
@@ -264,7 +268,6 @@
     </div>
   </div>
 
-  <!-- FIXED: Removed 'overflow: hidden' so it scrolls properly when there are multiple tickets -->
   <div class="modal" id="qrModal" hidden>
     <div class="modal-card" style="text-align: center; padding: 0; border-radius: 8px;">
       
@@ -273,7 +276,7 @@
         <p style="color:var(--muted); font-size:0.9rem; margin-bottom: 20px;">Billet(s) d'entrée officiel(s)</p>
         
         <div style="text-align: left; margin-bottom: 20px; background: var(--cream); padding: 15px; border-radius: 4px;">
-          <p style="margin: 0 0 5px 0; font-size: 0.9rem;"><strong>Nom:</strong> <span id="qrName"></span></p>
+          <p style="margin: 0 0 5px 0; font-size: 0.9rem;"><strong>Client principal:</strong> <span id="qrName"></span></p>
           <p style="margin: 0 0 5px 0; font-size: 0.9rem;"><strong>Téléphone:</strong> <span id="qrPhone"></span></p>
           <p style="margin: 0; font-size: 0.9rem;"><strong>Commande:</strong> <span id="qrOrderCode" style="color:var(--red); font-weight:bold;"></span></p>
         </div>
@@ -434,18 +437,28 @@
       const container = document.getElementById('qrcodes-container');
       container.innerHTML = ''; 
       
+      // SPLIT NAMES LOGIC
+      const namesList = o.customer.name.split(/[\/,]/).map(n => n.trim()).filter(Boolean);
+      
       let ticketCounter = 1;
       
       o.items.forEach(item => {
         for (let i = 0; i < item.quantity; i++) {
           const ticketCode = `${o.orderCode}-${ticketCounter}`;
           
+          // Assign specific name to this ticket
+          const assignedName = namesList[ticketCounter - 1] || namesList[0] || o.customer.name;
+          
           const div = document.createElement('div');
           div.style.cssText = "margin-bottom: 20px; padding: 15px; border: 1px dashed #ccc; border-radius: 8px; background: #fbf8f1;";
           
           const title = document.createElement('h3');
-          title.style.cssText = "font-size: 1rem; color: #0b3d2e; margin-top: 0; margin-bottom: 10px;";
+          title.style.cssText = "font-size: 1rem; color: #0b3d2e; margin-top: 0; margin-bottom: 5px;";
           title.textContent = `Billet ${ticketCounter} - ${item.ticketId?.name || 'Billet'}`;
+          
+          const nameText = document.createElement('p');
+          nameText.style.cssText = "margin: 0 0 10px 0; font-size: 0.9rem; font-weight: bold; color: #333;";
+          nameText.textContent = `Nom : ${assignedName}`;
           
           const qrWrapper = document.createElement('div');
           qrWrapper.style.cssText = "display: flex; justify-content: center; margin-bottom: 10px;";
@@ -459,6 +472,7 @@
           
           qrWrapper.appendChild(qrDiv);
           div.appendChild(title);
+          div.appendChild(nameText);
           div.appendChild(qrWrapper);
           div.appendChild(codeText);
           container.appendChild(div);
