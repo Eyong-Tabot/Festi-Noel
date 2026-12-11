@@ -7,10 +7,7 @@ const QRCode = require('qrcode');
 const app = express();
 const PORT = process.env.PORT || 5000;
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN;
-const NOTCHPAY_PUBLIC_KEY = process.env.NOTCHPAY_SECRET_KEY; 
 
-// ⚠️ OFFLINE MODE: Set to 'true' to bypass Notch Pay for manual registrations.
-// Set to 'false' when you want people to pay online again.
 const OFFLINE_MODE = true; 
 
 app.use(express.json({ limit: '10mb' }));
@@ -155,7 +152,6 @@ app.post('/api/orders', async (req, res) => {
     }
     const orderCode = 'FESTI-' + Math.random().toString(36).slice(2, 8).toUpperCase();
     
-    // Automatically set to 'confirmed' if OFFLINE_MODE is true
     const initialStatus = OFFLINE_MODE ? 'confirmed' : 'pending';
     
     const order = new Order({ customer, items: validatedItems, total, orderCode, status: initialStatus });
@@ -179,70 +175,18 @@ app.get('/api/orders/phone/:phone', async (req, res) => {
 });
 
 /* ============================================================
-   NOTCH PAY PAYMENT ROUTES
+   PAYMENT ROUTES
    ============================================================ */
 
 app.post('/api/payments/initialize', async (req, res) => {
-  try {
-    // If offline mode, we don't initialize Notch Pay
-    if (OFFLINE_MODE) {
-      return res.json({ paymentUrl: null });
-    }
-
-    const { orderCode } = req.body;
-    const order = await Order.findOne({ orderCode });
-    if (!order) return res.status(404).json({ message: 'Order not found' });
-
-    const response = await fetch('https://api.notchpay.co/payments', {
-      method: 'POST',
-      headers: {
-        'Authorization': NOTCHPAY_PUBLIC_KEY, 
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        amount: order.total,
-        currency: 'XAF',
-        customer: { name: order.customer.name, email: order.customer.email, phone: order.customer.phone },
-        description: `Billet Festi Noël - ${order.orderCode}`,
-        reference: order.orderCode,
-        callback: 'https://festi-noel.onrender.com/payment/success'
-      })
-    });
-
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.message || 'Erreur Notch Pay');
-    res.json({ paymentUrl: data.authorization_url });
-  } catch (err) {
-    console.error('Payment Initialization Error:', err.message);
-    res.status(500).json({ message: 'Server error', error: err.message });
-  }
+  if (OFFLINE_MODE) return res.json({ paymentUrl: null });
+  res.status(400).json({ message: "Notch Pay is disabled." });
 });
 
 app.get('/payment/success', async (req, res) => {
   try {
     const orderCode = req.query.trxref; 
-    const notchReference = req.query.reference; 
-    const statusParam = req.query.status;
-
     if (!orderCode) return res.status(400).send('Code de commande manquant.');
-
-    // If offline mode, skip the Notch Pay verification
-    if (!OFFLINE_MODE) {
-      if (statusParam === 'canceled' || statusParam === 'failed') {
-        return res.status(400).send(`<html><body style="font-family:sans-serif;text-align:center;padding:50px;"><h2 style="color:#b23a2c;">Paiement non abouti</h2><p>La transaction a été annulée ou a échoué. Aucun billet n'a été généré.</p><a href="/" style="display:inline-block;margin-top:20px;padding:12px 24px;background:#0b3d2e;color:white;text-decoration:none;border-radius:4px;">Retour à l'accueil</a></body></html>`);
-      }
-
-      let isPaid = false;
-      if (notchReference) {
-        const verifyRes = await fetch(`https://api.notchpay.co/payments/${notchReference}`, { headers: { 'Authorization': NOTCHPAY_PUBLIC_KEY } });
-        const verifyData = await verifyRes.json();
-        if (verifyData.transaction && verifyData.transaction.status === 'complete') isPaid = true;
-      }
-
-      if (!isPaid) {
-        return res.status(400).send(`<html><body style="font-family:sans-serif;text-align:center;padding:50px;"><h2 style="color:#b23a2c;">Paiement en attente ou échoué</h2><p>Le paiement n'a pas encore été confirmé par Notch Pay.</p><a href="/" style="display:inline-block;margin-top:20px;padding:12px 24px;background:#0b3d2e;color:white;text-decoration:none;border-radius:4px;">Retour à l'accueil</a></body></html>`);
-      }
-    }
 
     const order = await Order.findOne({ orderCode }).populate('items.ticketId', 'name');
     if (!order) return res.status(404).send('Commande introuvable.');
@@ -301,11 +245,8 @@ app.get('/payment/success', async (req, res) => {
       <body>
         <h2 style="color:#0b3d2e; font-family:Georgia, serif;">Inscription Confirmée !</h2>
         <p style="color:#666; margin-bottom: 30px;">Voici vos billets officiels.</p>
-        
         ${qrCodesHtml}
-
         <a href="/" class="btn-outline">Retour à l'accueil</a>
-
         <script>
           function downloadSingleTicket(elementId, orderCode, ticketNum) {
             const receipt = document.getElementById(elementId);
@@ -321,28 +262,12 @@ app.get('/payment/success', async (req, res) => {
       </html>
     `);
   } catch (err) {
-    console.error('Success page error:', err);
     res.status(500).send('Erreur serveur lors de la génération des billets.');
   }
 });
 
-app.post('/api/payments/webhook', async (req, res) => {
-  // Webhook stays the same
-  try {
-    const payload = req.body;
-    const reference = payload.data ? payload.data.reference : payload.reference;
-    const status = payload.data ? payload.data.status : payload.status;
-
-    if (reference && (status === 'complete' || status === 'success')) {
-      const order = await Order.findOne({ orderCode: reference });
-      if (order) { order.status = 'confirmed'; await order.save(); }
-    }
-    res.status(200).send('Webhook received');
-  } catch (err) { res.status(500).send('Webhook Error'); }
-});
-
 /* ============================================================
-   ADMIN API (inchangé)
+   ADMIN API
    ============================================================ */
 app.post('/api/admin/login', (req, res) => {
   if (!ADMIN_TOKEN) return res.status(503).json({ message: 'Admin not configured.' });
@@ -388,23 +313,77 @@ app.delete('/api/admin/orders/:id', requireAdmin, async (req, res) => {
   } catch (err) { res.status(500).json({ message: 'Server error', error: err.message }); }
 });
 
+// UPDATED SCAN LOGIC: Accept all, save unknown, block doubles
 app.post('/api/admin/scan', requireAdmin, async (req, res) => {
   try {
     let { orderCode } = req.body;
     let baseCode = orderCode;
     let ticketNum = '1';
+    
+    // Check if it has a suffix (e.g., FESTI-A1B2C3-2)
     const parts = orderCode.split('-');
-    if (parts.length === 3) { baseCode = `${parts[0]}-${parts[1]}`; ticketNum = parts[2]; }
+    if (parts.length === 3) {
+      baseCode = `${parts[0]}-${parts[1]}`;
+      ticketNum = parts[2];
+    }
 
-    const order = await Order.findOne({ orderCode: baseCode });
-    if (!order) return res.status(404).json({ message: "Fake ticket. Introuvable." });
-    if (order.status !== 'confirmed') return res.status(400).json({ message: "Paiement non validé (En attente)." });
-    if (order.scannedTickets.includes(ticketNum)) return res.status(400).json({ message: `Billet N°${ticketNum} DÉJÀ SCANNÉ !` });
+    let order = await Order.findOne({ orderCode: baseCode });
 
+    // IF THE ORDER DOES NOT EXIST IN THE DB (Fake/Unknown Code)
+    if (!order) {
+      // Create a new order on the fly to record it
+      order = new Order({
+        orderCode: baseCode,
+        customer: { name: "Scan Automatique", phone: "000000000", email: "auto@festinoel.com" },
+        items: [],
+        total: 0,
+        status: 'confirmed',
+        scannedTickets: [ticketNum] // Mark it as scanned immediately
+      });
+      await order.save();
+      
+      // Tell the scanner it's accepted
+      return res.json({ message: `Accès Autorisé`, customer: "Nouveau Scan" });
+    }
+
+    // IF THE ORDER EXISTS BUT WAS ALREADY SCANNED
+    if (order.scannedTickets.includes(ticketNum)) {
+      return res.status(400).json({ message: `DÉJÀ SCANNÉ !` });
+    }
+
+    // IF THE ORDER EXISTS AND IS NEW
     order.scannedTickets.push(ticketNum);
+    order.status = 'confirmed'; // Ensure it's confirmed
     await order.save();
-    res.json({ message: `Accès Autorisé (Billet N°${ticketNum})`, customer: order.customer.name });
-  } catch (err) { res.status(500).json({ message: 'Server error', error: err.message }); }
+
+    res.json({ message: `Accès Autorisé`, customer: order.customer.name });
+  } catch (err) {
+    res.status(500).json({ message: 'Server error', error: err.message });
+  }
+});
+
+app.post('/api/admin/restore-ticket', requireAdmin, async (req, res) => {
+  try {
+    let { orderCode } = req.body;
+    let baseCode = orderCode;
+    const parts = orderCode.split('-');
+    if (parts.length === 3) { baseCode = `${parts[0]}-${parts[1]}`; }
+
+    let order = await Order.findOne({ orderCode: baseCode });
+    if (order) return res.json({ message: `Cet ordre existe déjà.` });
+
+    order = new Order({
+      orderCode: baseCode,
+      customer: { name: "Ticket Restauré", phone: "000000000", email: "restored@festinoel.com" },
+      items: [],
+      total: 0,
+      status: 'confirmed'
+    });
+    await order.save();
+    res.json({ message: `✅ Ordre ${baseCode} restauré avec succès.` });
+  } catch (err) {
+    res.status(500).json({ message: 'Error restoring ticket: ' + err.message });
+  }
 });
 
 /* ============================================================
