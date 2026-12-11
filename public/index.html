@@ -221,7 +221,6 @@
           <button type="submit" class="btn btn-primary">Rechercher</button>
         </form>
         
-        <!-- NEW: Master Download Button (Hidden until search) -->
         <button id="downloadAllMyTicketsBtn" class="btn btn-primary" style="display: none; width: 100%; margin-bottom: 20px; padding: 14px; font-weight: bold; font-size: 1rem; box-shadow: 0 4px 12px rgba(232, 185, 74, 0.3);"></button>
 
         <div id="ticketList" style="text-align: left; display: grid; gap: 10px;"></div>
@@ -267,7 +266,8 @@
           </div>
           <div class="field full"><label for="phone">Numéro de téléphone (MoMo/OM)</label><input id="phone" name="phone" type="tel" required placeholder="6 XX XX XX XX" /></div>
         </div>
-        <button class="btn btn-primary checkout-submit" type="submit">Payer avec Notch Pay</button>
+        <!-- Button text changed to reflect offline registration -->
+        <button class="btn btn-primary checkout-submit" type="submit">Obtenir mes billets</button>
       </form>
     </div>
   </div>
@@ -422,7 +422,6 @@
           </div>
         `).join('');
 
-        // Calculate total confirmed tickets across ALL orders
         const totalTickets = currentOrders.reduce((sum, o) => {
           if (o.status === 'confirmed') {
             return sum + o.items.reduce((s, i) => s + i.quantity, 0);
@@ -441,14 +440,12 @@
       }
     });
 
-    // --- MASTER DOWNLOAD LOGIC (All tickets for a phone number) ---
     async function downloadAllTicketsForNumber() {
       const btn = document.getElementById('downloadAllMyTicketsBtn');
       const originalText = btn.textContent;
       btn.disabled = true;
       btn.textContent = "Téléchargement en cours... (Patientez)";
 
-      // Create a hidden container to render tickets before capturing
       let hiddenContainer = document.getElementById('hidden-rendering-container');
       if (!hiddenContainer) {
         hiddenContainer = document.createElement('div');
@@ -461,7 +458,7 @@
       let globalTicketCounter = 1;
 
       for (const o of currentOrders) {
-        if (o.status !== 'confirmed') continue; // Skip unpaid orders
+        if (o.status !== 'confirmed') continue;
 
         const namesList = o.customer.name.split(/[\/,]/).map(n => n.trim()).filter(Boolean);
         let orderTicketCounter = 1;
@@ -487,7 +484,6 @@
             `;
             hiddenContainer.appendChild(ticketDiv);
 
-            // Generate QR
             new QRCode(document.getElementById(qrWrapperId), {
               text: ticketCode,
               width: 150,
@@ -497,17 +493,13 @@
               correctLevel : QRCode.CorrectLevel.H
             });
 
-            // Wait 50ms for the QR code to render
             await new Promise(r => setTimeout(r, 50));
-
-            // Capture and download
             const canvas = await html2canvas(ticketDiv, { scale: 2 });
             const link = document.createElement('a');
             link.download = `Billet_${o.orderCode}_${orderTicketCounter}.png`;
             link.href = canvas.toDataURL('image/png');
             link.click();
 
-            // Wait 800ms to avoid browser blocking multiple downloads
             await new Promise(r => setTimeout(r, 800));
 
             orderTicketCounter++;
@@ -516,12 +508,11 @@
         }
       }
 
-      hiddenContainer.innerHTML = ''; // Clean up
+      hiddenContainer.innerHTML = ''; 
       btn.disabled = false;
       btn.textContent = originalText;
     }
 
-    // --- SINGLE ORDER MODAL LOGIC ---
     function showQR(index) {
       const o = currentOrders[index];
       
@@ -573,7 +564,6 @@
       
       const totalTickets = ticketCounter - 1;
       
-      // Setup the sequential download for all tickets in THIS order
       document.getElementById('downloadAllBtn').onclick = async function() {
         const originalText = this.textContent;
         this.disabled = true;
@@ -600,7 +590,6 @@
       setOverlay(true);
     }
 
-    // GLOBAL FUNCTION TO DOWNLOAD A SINGLE TICKET
     window.downloadSingleTicket = function(elementId, orderCode, ticketNum) {
       const receipt = document.getElementById(elementId);
       html2canvas(receipt, { scale: 2 }).then(canvas => {
@@ -632,20 +621,12 @@
         const data = await res.json();
         const orderCode = data.order.orderCode;
         
-        const payRes = await fetch(`${API}/payments/initialize`, { 
-          method: 'POST', 
-          headers: { 'Content-Type': 'application/json' }, 
-          body: JSON.stringify({ orderCode }) 
-        });
-        const payData = await payRes.json();
+        // OFFLINE MODE: Bypass Notch Pay entirely and go straight to tickets
+        cart = {}; saveCart(); renderCart();
+        showToast('Inscription réussie ! Génération des billets...');
         
-        if (payData.paymentUrl) {
-          cart = {}; saveCart(); renderCart();
-          showToast('Redirection vers Notch Pay...');
-          window.location.href = payData.paymentUrl;
-        } else {
-          throw new Error(payData.message || 'Erreur de paiement');
-        }
+        // Redirect immediately to the success page
+        window.location.href = `/payment/success?trxref=${orderCode}`;
         
       } catch (err) { 
         showToast(err.message || 'Une erreur est survenue'); 
