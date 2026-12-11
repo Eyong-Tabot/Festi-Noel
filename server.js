@@ -7,7 +7,7 @@ const QRCode = require('qrcode');
 const app = express();
 const PORT = process.env.PORT || 5000;
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN;
-const NOTCHPAY_PUBLIC_KEY = process.env.NOTCHPAY_SECRET_KEY; // Clé publique (pk_live_...)
+const NOTCHPAY_PUBLIC_KEY = process.env.NOTCHPAY_SECRET_KEY; 
 
 app.use(express.json({ limit: '10mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
@@ -205,18 +205,14 @@ app.post('/api/payments/initialize', async (req, res) => {
   }
 });
 
-// ROUTE CORRIGÉE : lit trxref, vérifie le statut via l'API Notch Pay
 app.get('/payment/success', async (req, res) => {
   try {
-    const orderCode = req.query.trxref; // Votre référence de commande
-    const notchReference = req.query.reference; // Référence de transaction Notch Pay
+    const orderCode = req.query.trxref; 
+    const notchReference = req.query.reference; 
     const statusParam = req.query.status;
 
-    if (!orderCode) {
-      return res.status(400).send('Code de commande manquant. Contactez le support.');
-    }
+    if (!orderCode) return res.status(400).send('Code de commande manquant.');
 
-    // Si le statut est explicitement un échec, on l'affiche directement
     if (statusParam === 'canceled' || statusParam === 'failed') {
       return res.status(400).send(`
         <html><body style="font-family:sans-serif;text-align:center;padding:50px;">
@@ -227,7 +223,6 @@ app.get('/payment/success', async (req, res) => {
       `);
     }
 
-    // Vérification du statut réel auprès de Notch Pay
     let isPaid = false;
     if (notchReference) {
       const verifyRes = await fetch(`https://api.notchpay.co/payments/${notchReference}`, {
@@ -243,7 +238,7 @@ app.get('/payment/success', async (req, res) => {
       return res.status(400).send(`
         <html><body style="font-family:sans-serif;text-align:center;padding:50px;">
           <h2 style="color:#b23a2c;">Paiement en attente ou échoué</h2>
-          <p>Le paiement n'a pas encore été confirmé par Notch Pay. Si vous avez été débité, veuillez patienter quelques minutes et rafraîchir cette page.</p>
+          <p>Le paiement n'a pas encore été confirmé par Notch Pay.</p>
           <a href="/" style="display:inline-block;margin-top:20px;padding:12px 24px;background:#0b3d2e;color:white;text-decoration:none;border-radius:4px;">Retour à l'accueil</a>
         </body></html>
       `);
@@ -257,6 +252,9 @@ app.get('/payment/success', async (req, res) => {
       await order.save();
     }
 
+    // SPLIT NAMES LOGIC
+    const namesList = order.customer.name.split(/[\/,]/).map(n => n.trim()).filter(Boolean);
+
     let qrCodesHtml = '';
     let ticketCounter = 1;
 
@@ -265,9 +263,13 @@ app.get('/payment/success', async (req, res) => {
         const ticketCode = `${order.orderCode}-${ticketCounter}`;
         const qrCodeDataUrl = await QRCode.toDataURL(ticketCode);
         
+        // Assign specific name to this ticket
+        const assignedName = namesList[ticketCounter - 1] || namesList[0] || order.customer.name;
+        
         qrCodesHtml += `
           <div style="margin-bottom: 20px; padding: 15px; border: 1px dashed #ccc; border-radius: 8px; background: #fbf8f1;">
-            <h3 style="font-size: 1rem; color: #0b3d2e; margin-top: 0; margin-bottom: 10px;">Billet ${ticketCounter} - ${item.ticketId?.name || 'Billet'}</h3>
+            <h3 style="font-size: 1rem; color: #0b3d2e; margin-top: 0; margin-bottom: 5px;">Billet ${ticketCounter} - ${item.ticketId?.name || 'Billet'}</h3>
+            <p style="margin: 0 0 10px 0; font-size: 0.9rem; font-weight: bold; color: #333;">Nom : ${assignedName}</p>
             <img src="${qrCodeDataUrl}" style="width: 150px; height: 150px; display: block; margin: 0 auto;" alt="QR Code">
             <p style="font-size: 0.8rem; color: #666; margin-top: 10px;">Code: <strong>${ticketCode}</strong></p>
           </div>
@@ -299,7 +301,7 @@ app.get('/payment/success', async (req, res) => {
           <h1>Festi Noël</h1>
           <p style="color:#666; font-size:0.9rem; margin-top:-10px; margin-bottom:20px;">Billet(s) d'entrée officiel(s)</p>
           <div class="details">
-            <p><strong>Nom :</strong> ${order.customer.name}</p>
+            <p><strong>Client principal :</strong> ${order.customer.name}</p>
             <p><strong>Téléphone :</strong> ${order.customer.phone}</p>
             <p><strong>Commande :</strong> ${order.orderCode}</p>
           </div>
@@ -430,9 +432,7 @@ app.get('*', (req, res) => {
 async function seedIfEmpty() {
   try {
     const count = await Ticket.countDocuments();
-    if (count === 0) {
-      await Ticket.insertMany(buildDemoTickets());
-    }
+    if (count === 0) await Ticket.insertMany(buildDemoTickets());
   } catch (err) { console.error('Seed check failed:', err.message); }
 }
 
