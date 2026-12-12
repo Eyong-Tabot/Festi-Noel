@@ -7,6 +7,7 @@ const QRCode = require('qrcode');
 const app = express();
 const PORT = process.env.PORT || 5000;
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN;
+const NOTCHPAY_SECRET_KEY = process.env.NOTCHPAY_SECRET_KEY; 
 
 const OFFLINE_MODE = true; 
 
@@ -313,53 +314,38 @@ app.delete('/api/admin/orders/:id', requireAdmin, async (req, res) => {
   } catch (err) { res.status(500).json({ message: 'Server error', error: err.message }); }
 });
 
-// UPDATED SCAN LOGIC: Accept all, save unknown, block doubles
 app.post('/api/admin/scan', requireAdmin, async (req, res) => {
   try {
     let { orderCode } = req.body;
     let baseCode = orderCode;
     let ticketNum = '1';
-    
-    // Check if it has a suffix (e.g., FESTI-A1B2C3-2)
     const parts = orderCode.split('-');
-    if (parts.length === 3) {
-      baseCode = `${parts[0]}-${parts[1]}`;
-      ticketNum = parts[2];
-    }
+    if (parts.length === 3) { baseCode = `${parts[0]}-${parts[1]}`; ticketNum = parts[2]; }
 
     let order = await Order.findOne({ orderCode: baseCode });
 
-    // IF THE ORDER DOES NOT EXIST IN THE DB (Fake/Unknown Code)
     if (!order) {
-      // Create a new order on the fly to record it
       order = new Order({
         orderCode: baseCode,
         customer: { name: "Scan Automatique", phone: "000000000", email: "auto@festinoel.com" },
         items: [],
         total: 0,
         status: 'confirmed',
-        scannedTickets: [ticketNum] // Mark it as scanned immediately
+        scannedTickets: [ticketNum] 
       });
       await order.save();
-      
-      // Tell the scanner it's accepted
       return res.json({ message: `Accès Autorisé`, customer: "Nouveau Scan" });
     }
 
-    // IF THE ORDER EXISTS BUT WAS ALREADY SCANNED
     if (order.scannedTickets.includes(ticketNum)) {
       return res.status(400).json({ message: `DÉJÀ SCANNÉ !` });
     }
 
-    // IF THE ORDER EXISTS AND IS NEW
     order.scannedTickets.push(ticketNum);
-    order.status = 'confirmed'; // Ensure it's confirmed
+    order.status = 'confirmed';
     await order.save();
-
     res.json({ message: `Accès Autorisé`, customer: order.customer.name });
-  } catch (err) {
-    res.status(500).json({ message: 'Server error', error: err.message });
-  }
+  } catch (err) { res.status(500).json({ message: 'Server error', error: err.message }); }
 });
 
 app.post('/api/admin/restore-ticket', requireAdmin, async (req, res) => {
@@ -383,6 +369,46 @@ app.post('/api/admin/restore-ticket', requireAdmin, async (req, res) => {
     res.json({ message: `✅ Ordre ${baseCode} restauré avec succès.` });
   } catch (err) {
     res.status(500).json({ message: 'Error restoring ticket: ' + err.message });
+  }
+});
+
+// NEW: WITHDRAWAL API ENDPOINT
+app.post('/api/admin/withdraw', requireAdmin, async (req, res) => {
+  try {
+    const { amount, phone, channel } = req.body;
+    
+    if (!amount || !phone || !channel) {
+      return res.status(400).json({ message: 'Montant, numéro et réseau requis.' });
+    }
+
+    const formattedPhone = formatPhoneNumber(phone);
+
+    const response = await fetch('https://api.notchpay.co/transfers', {
+      method: 'POST',
+      headers: {
+        'Authorization': NOTCHPAY_SECRET_KEY, // Secret key is required for transfers
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        amount: Number(amount),
+        currency: 'XAF',
+        beneficiary: formattedPhone,
+        channel: channel, // "cm.mtn" or "cm.orange"
+        description: "Retrait Festi Noël"
+      })
+    });
+
+    const data = await response.json();
+    
+    if (!response.ok) {
+      console.error('Withdrawal Error:', data);
+      throw new Error(data.message || 'Erreur lors du retrait Notch Pay');
+    }
+
+    res.json({ message: '✅ Retrait initié avec succès. Vérifiez votre téléphone.', data });
+  } catch (err) {
+    console.error('Withdrawal catch error:', err);
+    res.status(500).json({ message: err.message });
   }
 });
 
