@@ -66,11 +66,10 @@
     .scan-success { background: #e6f0eb; color: #1c7a52; border: 1px solid #1c7a52; }
     .scan-error { background: #fdf2f2; color: var(--red); border: 1px solid var(--red); }
     
-    .restore-box { background: white; border: 1px solid var(--line); border-radius: var(--radius); padding: 15px; margin-bottom: 20px; display: flex; gap: 10px; align-items: center; }
-    .restore-box input { flex: 1; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); font-family: var(--mono); text-transform: uppercase; }
+    .restore-box { background: white; border: 1px solid var(--line); border-radius: var(--radius); padding: 15px; margin-bottom: 20px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .restore-box input { flex: 1; min-width: 200px; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); font-family: var(--mono); text-transform: uppercase; }
     .restore-box input:focus { border-color: var(--green-700); outline: none; }
 
-    /* Withdrawal Form Styling */
     .withdraw-box { max-width: 500px; margin: 0 auto; background: white; padding: 30px; border-radius: 8px; border: 1px solid var(--line); box-shadow: 0 4px 12px rgba(0,0,0,0.05); }
     .withdraw-box h2 { margin-top: 0; color: var(--green-800); text-align: center; }
     .withdraw-field { margin-bottom: 15px; }
@@ -119,6 +118,8 @@
       <div class="restore-box">
         <input type="text" id="restoreInput" placeholder="Ex: FESTI-A1B2C3-1 (Code à restaurer)" />
         <button class="btn-primary" id="restoreBtn">Restaurer un billet</button>
+        <!-- NEW CSV DOWNLOAD BUTTON -->
+        <button class="btn-primary" id="downloadCsvBtn" style="background: var(--gold); color: var(--green-900);">Télécharger la liste (CSV)</button>
       </div>
 
       <div class="tab-toolbar">
@@ -139,7 +140,6 @@
       <p style="text-align:center; color:var(--muted); font-size:0.85rem; margin-top:15px;">Placez le QR code du client devant la caméra.</p>
     </section>
 
-    <!-- NEW: WITHDRAWAL TAB -->
     <section class="container" id="withdrawTab" hidden>
       <div class="withdraw-box">
         <h2>Retirer les fonds</h2>
@@ -278,6 +278,52 @@
       } catch (err) {
         showToast(err.message || 'Erreur');
       }
+    });
+
+    // --- NEW CSV DOWNLOAD LOGIC ---
+    $('downloadCsvBtn').addEventListener('click', () => {
+      // Filter only confirmed orders
+      const confirmedOrders = allOrders.filter(o => o.status === 'confirmed');
+      
+      if (!confirmedOrders.length) {
+        showToast('Aucune commande confirmée à télécharger.');
+        return;
+      }
+
+      // CSV Headers
+      const headers = ["Code Commande", "Nom du Client", "Telephone", "Billets", "Total (FCFA)", "Date"];
+      
+      // Map orders to CSV rows
+      const rows = confirmedOrders.map(o => {
+        const itemsText = o.items.map(i => `${i.quantity}x ${i.ticketId?.name || 'Billet'}`).join(' + ');
+        const dateStr = new Date(o.createdAt).toLocaleString('fr-FR');
+        
+        // Escape quotes to prevent CSV formatting errors
+        const safeName = `"${o.customer.name.replace(/"/g, '""')}"`;
+        const safePhone = `"${o.customer.phone.replace(/"/g, '""')}"`;
+        
+        return [
+          `"${o.orderCode}"`,
+          safeName,
+          safePhone,
+          `"${itemsText}"`,
+          `"${o.total}"`,
+          `"${dateStr}"`
+        ].join(',');
+      });
+
+      // Combine headers and rows
+      const csvContent = [headers.join(','), ...rows].join('\n');
+      
+      // Create a Blob and trigger download
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.setAttribute('href', url);
+      link.setAttribute('download', `Liste_Participants_Festi_Noel_${new Date().toISOString().split('T')[0]}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
     });
 
     // --- WITHDRAWAL LOGIC ---
